@@ -14,7 +14,8 @@ export 'openid_client.dart';
 /// This authenticator uses a local http server to listen for the redirect from
 /// the authorization server. The server is started when the [authorize] method
 /// is called and stopped when the [cancel] method is called or when the
-/// authentication flow is completed.
+/// authentication flow is completed. It only accepts connections from this
+/// device.
 ///
 /// Some authorization servers might not allow to redirect to a local http
 /// server. In that case, you should capture the authentication response in a
@@ -117,10 +118,22 @@ class Authenticator {
   static Future<HttpServer> _startServer(
       int port, String? htmlPage, String? redirectMessage) {
     return _requestServers[port] ??=
-        (HttpServer.bind(InternetAddress.anyIPv4, port)
+        (HttpServer.bind(InternetAddress.loopbackIPv4, port)
           ..then((requestServer) async {
             log('Server started at port $port');
             await for (var request in requestServer) {
+              Map<String, String> result;
+              try {
+                result = request.requestedUri.queryParameters;
+              } catch (_) {
+                // Anyone can send a request, so an invalid one should not stop
+                // the server.
+                log('Ignored malformed request');
+                request.response.statusCode = HttpStatus.badRequest;
+                unawaited(request.response.close().catchError((_) {}));
+                continue;
+              }
+
               request.response.statusCode = 200;
               if (redirectMessage != null) {
                 request.response.headers.contentType = ContentType.html;
@@ -131,7 +144,6 @@ class Authenticator {
                         '</html>');
               }
               await request.response.close();
-              var result = request.requestedUri.queryParameters;
 
               if (!result.containsKey('state')) continue;
               await processResult(result);
