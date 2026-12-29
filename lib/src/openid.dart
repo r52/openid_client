@@ -693,10 +693,16 @@ class Flow {
       var code = response['code'];
       return Credential._(client, await _getToken(code), null,
           isClientCredentials: type == FlowType.clientCredentials);
-    } else if (response.containsKey('access_token') ||
-        response.containsKey('id_token')) {
-      return Credential._(client, TokenResponse.fromJson(response), _nonce);
     } else {
+      var isCodeFlow = type == FlowType.authorizationCode ||
+          type == FlowType.proofKeyForCodeExchange;
+      if (isCodeFlow &&
+          (!response.containsKey('code') ||
+              response.containsKey('access_token') ||
+              response.containsKey('id_token'))) {
+        // In these flows, tokens only come from the token endpoint
+        throw ArgumentError('Response is not valid for the code flow');
+      }
       return Credential._(client, TokenResponse.fromJson(response), _nonce);
     }
   }

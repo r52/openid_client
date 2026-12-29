@@ -367,6 +367,20 @@ void main() {
                 .having((e) => e.code, 'code', 'access_denied')
                 .having((e) => e.message, 'message', 'Refused by user')));
       });
+
+      if (type == 'implicit') continue;
+
+      test('does not accept tokens or a missing code ($type)', () async {
+        final flow = createFlow();
+        for (var response in [
+          {'access_token': 'token', 'token_type': 'bearer'},
+          {'id_token': 'token'},
+          <String, String>{},
+        ]) {
+          await expectLater(flow.callback({'state': flow.state, ...response}),
+              throwsArgumentError);
+        }
+      });
     }
   });
 }
