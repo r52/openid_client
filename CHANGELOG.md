@@ -1,3 +1,14 @@
+## 0.4.11
+
+ - **FIX**: do not log response bodies. ([6a1112f1](https://github.com/appsup-dart/openid_client/commit/6a1112f13ffce105a006c317a334a28c015bb376))
+ - **FIX**: only accept local connections while waiting for the redirect. ([6aa6862c](https://github.com/appsup-dart/openid_client/commit/6aa6862ced1e75b1977aa2479421b19cec109d9d))
+ - **FIX**: only accept a code in the callback of the code flows. ([cebd9d65](https://github.com/appsup-dart/openid_client/commit/cebd9d65cf72a49478eaae63796ab01d5955a1b9))
+ - **FIX**: throw when the authorization server returns an error. ([14e44a22](https://github.com/appsup-dart/openid_client/commit/14e44a227ca002fd8b3dc79d530c308713abeea4))
+ - **FIX**: only exchange silent refresh responses with the own page. ([2ecbae19](https://github.com/appsup-dart/openid_client/commit/2ecbae192747331dde1751736ac95f5aa6758db4))
+ - **FIX**: never replace the token of a user by a token of the client. ([663c803f](https://github.com/appsup-dart/openid_client/commit/663c803ff038b1b919165e70b825ceb0a855a1aa))
+ - **FIX**: always refuse unsigned id tokens in Credential.validateToken. ([fb1c3fda](https://github.com/appsup-dart/openid_client/commit/fb1c3fda5e59c789cac05b8c28dc6998b0d93b5b))
+ - **FEAT**: add trustedIssuers to Client.forIdToken. ([1fbaa79d](https://github.com/appsup-dart/openid_client/commit/1fbaa79da3539cefcc1089dd383b78b315095fa1))
+
 ## 0.4.10+2
 
  - **FIX**: cache OpenID discovery under the issuer URI. ([76e1df4a](https://github.com/appsup-dart/openid_client/commit/76e1df4ad7666dc9574f1bbe1c58618adf3cf2cf))
