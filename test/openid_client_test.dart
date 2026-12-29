@@ -383,4 +383,29 @@ void main() {
       });
     }
   });
+
+  test('response bodies are not logged, as they can contain tokens', () async {
+    final messages = <String>[];
+    final level = Logger.root.level;
+    Logger.root.level = Level.ALL;
+    final subscription =
+        Logger.root.onRecord.listen((r) => messages.add(r.toString()));
+    addTearDown(() {
+      Logger.root.level = level;
+      return subscription.cancel();
+    });
+
+    final httpClient =
+        _CountingClient((request) async => _jsonResponse(request, 200, {
+              'access_token': 'new-access',
+              'token_type': 'bearer',
+              'refresh_token': 'new-refresh',
+            }));
+    final credential =
+        createClient(httpClient).createCredential(refreshToken: 'old-refresh');
+    await credential.getTokenResponse();
+
+    expect(messages.single, contains('POST https://issuer.example/token: 200'));
+    expect(messages.single, isNot(contains('new-')));
+  });
 }

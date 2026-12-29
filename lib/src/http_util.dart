@@ -30,8 +30,9 @@ Future post(Uri url,
 }
 
 dynamic _processResponse(http.Response response) {
+  // Do not log the body, as it can contain tokens
   _logger.fine(
-      '${response.request!.method} ${response.request!.url}: ${response.body}');
+      '${response.request!.method} ${response.request!.url}: ${response.statusCode}');
   var contentType = response.headers.entries
       .firstWhere((v) => v.key.toLowerCase() == 'content-type',
           orElse: () => MapEntry('', ''))
