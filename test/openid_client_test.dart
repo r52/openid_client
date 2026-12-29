@@ -341,4 +341,32 @@ void main() {
       expect(httpClient.sendCount, 3);
     });
   });
+
+  group('Flow.callback', () {
+    final httpClient = _CountingClient((_) => throw StateError('no request'));
+
+    for (var type in ['implicit', 'code', 'pkce']) {
+      Flow createFlow() {
+        final client = createClient(httpClient, clientSecret: 'secret');
+        return switch (type) {
+          'implicit' => Flow.implicit(client),
+          'code' => Flow.authorizationCode(client),
+          _ => Flow.authorizationCodeWithPKCE(client),
+        };
+      }
+
+      test('throws when the login was refused ($type)', () async {
+        final flow = createFlow();
+        await expectLater(
+            flow.callback({
+              'state': flow.state,
+              'error': 'access_denied',
+              'error_description': 'Refused by user',
+            }),
+            throwsA(isA<OpenIdException>()
+                .having((e) => e.code, 'code', 'access_denied')
+                .having((e) => e.message, 'message', 'Refused by user')));
+      });
+    }
+  });
 }

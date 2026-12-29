@@ -670,9 +670,19 @@ class Flow {
         isClientCredentials: true);
   }
 
+  /// Handles the [response] of the authorization server and returns the
+  /// resulting [Credential].
+  ///
+  /// Throws an [OpenIdException] when the response is an error, e.g. because
+  /// the user refused to sign in.
   Future<Credential> callback(Map<String, String> response) async {
     if (response['state'] != state) {
       throw ArgumentError('State does not match');
+    }
+    var error = response['error'];
+    if (error != null) {
+      throw OpenIdException(
+          error, response['error_description'], response['error_uri']);
     }
     if (type == FlowType.jwtBearer) {
       var code = response['jwt'];
