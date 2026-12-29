@@ -273,6 +273,13 @@ class Credential {
 
   IdToken get idToken => _token.idToken;
 
+  /// Validates the signature and the claims of the [idToken].
+  ///
+  /// Emits an exception for each violation. The token is valid when the stream
+  /// is empty.
+  ///
+  /// Unsigned tokens (`alg` is `none`) are always refused, even when the
+  /// provider lists `none` in `id_token_signing_alg_values_supported`.
   Stream<Exception> validateToken(
       {bool validateClaims = true, bool validateExpiry = true}) async* {
     var keyStore = JsonWebKeyStore();
@@ -280,9 +287,13 @@ class Credential {
     if (jwksUri != null) {
       keyStore.addKeySetUrl(jwksUri);
     }
-    if (!await idToken.verify(keyStore,
-        allowedArguments:
-            client.issuer.metadata.idTokenSigningAlgValuesSupported)) {
+    // The metadata lists what the provider supports, not what was agreed upon
+    // for this client. Accepting `none` would allow anyone to forge a token.
+    var allowedAlgorithms = client
+        .issuer.metadata.idTokenSigningAlgValuesSupported
+        .where((v) => v != 'none')
+        .toList();
+    if (!await idToken.verify(keyStore, allowedArguments: allowedAlgorithms)) {
       yield JoseException('Could not verify token signature');
     }
 

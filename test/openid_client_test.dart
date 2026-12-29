@@ -1,6 +1,7 @@
 // Copyright (c) 2017, rbellens. All rights reserved. Use of this source code
 // is governed by a BSD-style license that can be found in the LICENSE file.
 
+import 'package:jose/jose.dart';
 import 'package:openid_client/openid_client.dart';
 import 'package:test/test.dart';
 import 'package:logging/logging.dart';
@@ -108,6 +109,86 @@ void main() {
       expect(await credential.validateToken(validateExpiry: false).toList(),
           isEmpty);
     }, onPlatform: {'browser': Skip()});
+  });
+
+  group('Credential.validateToken with unsigned tokens', () {
+    final key = JsonWebKey.generate('RS256');
+    final issuerUri = 'https://issuer.example';
+
+    Client createClient(List<String> algorithms) => Client(
+        Issuer(OpenIdProviderMetadata.fromJson({
+          'issuer': issuerUri,
+          'authorization_endpoint': '$issuerUri/auth',
+          'jwks_uri': Uri.dataFromString(json.encode({
+            'keys': [
+              {'kty': 'RSA', 'n': key['n'], 'e': key['e'], 'alg': 'RS256'}
+            ]
+          })).toString(),
+          'response_types_supported': ['id_token'],
+          'id_token_signing_alg_values_supported': algorithms,
+        })),
+        'client-id');
+
+    Map<String, dynamic> claims(String? nonce) {
+      var now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return {
+        'iss': issuerUri,
+        'sub': 'user',
+        'aud': 'client-id',
+        'iat': now,
+        'exp': now + 600,
+        if (nonce != null) 'nonce': nonce,
+      };
+    }
+
+    String encode(Object v) =>
+        base64Url.encode(utf8.encode(json.encode(v))).replaceAll('=', '');
+
+    String unsigned([String? nonce]) =>
+        '${encode({'alg': 'none'})}.${encode(claims(nonce))}.';
+
+    String signed([String? nonce]) => (JsonWebSignatureBuilder()
+          ..jsonContent = claims(nonce)
+          ..addRecipient(key, algorithm: 'RS256'))
+        .build()
+        .toCompactSerialization();
+
+    final refused = [
+      isA<JoseException>().having(
+          (e) => e.message, 'message', 'Could not verify token signature')
+    ];
+
+    for (var algorithms in [
+      ['RS256'],
+      ['none', 'RS256'],
+      ['none'],
+    ]) {
+      test('are refused when provider lists $algorithms', () async {
+        var client = createClient(algorithms);
+
+        var credential = client.createCredential(idToken: unsigned());
+        expect(await credential.validateToken().toList(), refused);
+
+        var flow = Flow.implicit(client);
+        var nonce = flow.authenticationUri.queryParameters['nonce'];
+        credential = await flow
+            .callback({'state': flow.state, 'id_token': unsigned(nonce)});
+        expect(await credential.validateToken().toList(), refused);
+      });
+    }
+
+    test('signed tokens are still accepted when provider lists none', () async {
+      var client = createClient(['none', 'RS256']);
+
+      var credential = client.createCredential(idToken: signed());
+      expect(await credential.validateToken().toList(), isEmpty);
+
+      var flow = Flow.implicit(client);
+      var nonce = flow.authenticationUri.queryParameters['nonce'];
+      credential =
+          await flow.callback({'state': flow.state, 'id_token': signed(nonce)});
+      expect(await credential.validateToken().toList(), isEmpty);
+    });
   });
 
   group('Credential.getTokenResponse', () {
