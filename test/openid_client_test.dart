@@ -274,4 +274,71 @@ void main() {
       expect(httpClient.sendCount, 1);
     });
   });
+
+  Client createClient(http.Client httpClient, {String? clientSecret}) => Client(
+      Issuer(OpenIdProviderMetadata.fromJson({
+        'issuer': 'https://issuer.example',
+        'token_endpoint': 'https://issuer.example/token',
+        'authorization_endpoint': 'https://issuer.example/auth',
+        'response_types_supported': ['code', 'token id_token'],
+        'scopes_supported': ['api'],
+        'token_endpoint_auth_methods_supported': ['client_secret_post'],
+      })),
+      'client-id',
+      clientSecret: clientSecret,
+      httpClient: httpClient);
+
+  group('Credential.getTokenResponse without refresh token', () {
+    // Simulates that the token has expired
+    Credential expired(Credential credential, http.Client httpClient) {
+      var v = json.decode(json.encode(credential.toJson()));
+      v['token']['expires_at'] = 0;
+      return Credential.fromJson(v, httpClient: httpClient);
+    }
+
+    Future<http.StreamedResponse> respond(http.BaseRequest request) async =>
+        _jsonResponse(request, 200, {
+          'access_token': 'client-token',
+          'token_type': 'bearer',
+          'expires_in': 3600,
+        });
+
+    final throwsMissingRefreshToken = throwsA(isA<OpenIdException>()
+        .having((e) => e.code, 'code', 'missing_refresh_token'));
+
+    test('never replaces a user token by a token of the client', () async {
+      final httpClient = _CountingClient(respond);
+      final client = createClient(httpClient, clientSecret: 'secret');
+      final flow = Flow.implicit(client);
+      final credential = await flow.callback({
+        'state': flow.state,
+        'access_token': 'user-token',
+        'token_type': 'bearer',
+        'expires_in': '3600',
+        'scope': 'api',
+      });
+
+      expect((await credential.getTokenResponse()).accessToken, 'user-token');
+      await expectLater(
+          credential.getTokenResponse(true), throwsMissingRefreshToken);
+      await expectLater(expired(credential, httpClient).getTokenResponse(),
+          throwsMissingRefreshToken);
+      expect(httpClient.sendCount, 0);
+    });
+
+    test('renews a token of the client, also after restoring it', () async {
+      final httpClient = _CountingClient(respond);
+      final flow = Flow.clientCredentials(
+          createClient(httpClient, clientSecret: 'secret'));
+      final credential = await flow.loginWithClientCredentials();
+      expect(httpClient.sendCount, 1);
+
+      await credential.getTokenResponse(true);
+      expect(httpClient.sendCount, 2);
+
+      final restored = expired(credential, httpClient);
+      expect((await restored.getTokenResponse()).accessToken, 'client-token');
+      expect(httpClient.sendCount, 3);
+    });
+  });
 }

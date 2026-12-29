@@ -195,7 +195,13 @@ class Credential {
   final StreamController<TokenResponse> _onTokenChanged =
       StreamController.broadcast();
 
-  Credential._(this.client, this._token, this.nonce);
+  /// True when the token was issued to the client itself, with the client
+  /// credentials grant, and not to a user.
+  final bool _isClientCredentials;
+
+  Credential._(this.client, this._token, this.nonce,
+      {bool isClientCredentials = false})
+      : _isClientCredentials = isClientCredentials;
 
   Map<String, dynamic>? get response => _token.toJson();
 
@@ -312,6 +318,13 @@ class Credential {
 
   Future<TokenResponse>? _getTokenResponseFuture;
 
+  /// Returns the current token, or requests a new one when it is expired or
+  /// when [forceRefresh] is true.
+  ///
+  /// A new token is requested with the refresh token. Without refresh token,
+  /// only credentials obtained with [Flow.loginWithClientCredentials] can be
+  /// renewed. For all others, an [OpenIdException] with code
+  /// `missing_refresh_token` is thrown and the user should sign in again.
   Future<TokenResponse> getTokenResponse([bool forceRefresh = false]) async {
     if (_token.accessToken == null && _token.refreshToken == null) {
       return _token;
@@ -328,19 +341,26 @@ class Credential {
       return _token;
     }
 
+    // Never use the client credentials grant for the token of a user: the
+    // credential would continue with the permissions of the client.
+    if (_token.refreshToken == null && !_isClientCredentials) {
+      throw const OpenIdException.missingRefreshToken();
+    }
+
     return _getTokenResponseFuture = Future<TokenResponse>(() async {
       try {
         var grantType = _token.refreshToken != null
             ? 'refresh_token'
-            : 'client_credentials'; // TODO: make this selection more explicit
+            : 'client_credentials';
+        var scope = _token.toJson()['scope'];
 
         var json = await http.post(client.issuer.tokenEndpoint,
             body: {
               'grant_type': grantType,
               if (grantType == 'refresh_token')
                 'refresh_token': _token.refreshToken,
-              if (grantType == 'client_credentials')
-                'scope': _token.toJson()['scope'],
+              if (grantType == 'client_credentials' && scope != null)
+                'scope': scope,
               'client_id': client.clientId,
               if (client.clientSecret != null)
                 'client_secret': client.clientSecret
@@ -376,14 +396,16 @@ class Credential {
                 clientSecret: json['client_secret'],
                 httpClient: httpClient),
             TokenResponse.fromJson((json['token'] as Map).cast()),
-            json['nonce']);
+            json['nonce'],
+            isClientCredentials: json['grant_type'] == 'client_credentials');
 
   Map<String, dynamic> toJson() => {
         'issuer': client.issuer.metadata.toJson(),
         'client_id': client.clientId,
         'client_secret': client.clientSecret,
         'token': _token.toJson(),
-        'nonce': nonce
+        'nonce': nonce,
+        if (_isClientCredentials) 'grant_type': 'client_credentials'
       };
 }
 
@@ -644,7 +666,8 @@ class Flow {
           'scope': scopes.join(' ')
         },
         client: client.httpClient);
-    return Credential._(client, TokenResponse.fromJson(json), null);
+    return Credential._(client, TokenResponse.fromJson(json), null,
+        isClientCredentials: true);
   }
 
   Future<Credential> callback(Map<String, String> response) async {
@@ -658,7 +681,8 @@ class Flow {
         (type == FlowType.proofKeyForCodeExchange ||
             client.clientSecret != null)) {
       var code = response['code'];
-      return Credential._(client, await _getToken(code), null);
+      return Credential._(client, await _getToken(code), null,
+          isClientCredentials: type == FlowType.clientCredentials);
     } else if (response.containsKey('access_token') ||
         response.containsKey('id_token')) {
       return Credential._(client, TokenResponse.fromJson(response), _nonce);
@@ -742,6 +766,12 @@ class OpenIdException implements Exception {
   const OpenIdException.missingTokenEndpoint()
       : this._('missing_token_endpoint',
             'The issuer metadata does not contain a token endpoint.');
+
+  /// Thrown when a token is expired and there is no refresh token to get a new
+  /// one.
+  const OpenIdException.missingRefreshToken()
+      : this._('missing_refresh_token',
+            'The token cannot be renewed, because there is no refresh token.');
 
   const OpenIdException._(this.code, this.message) : uri = null;
 
