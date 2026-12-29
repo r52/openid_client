@@ -75,7 +75,12 @@ class Authenticator {
       window.localStorage.removeItem('openid_client:state');
 
       var c = await flow.callback(q.cast());
-      if (iframe) window.parent!.postMessage(c.response?.toJSBox, '*'.toJS);
+      if (iframe) {
+        // The response contains the tokens, so never send it to a page of
+        // another origin that has this app in a frame.
+        window.parent!
+            .postMessage(c.response.jsify(), window.location.origin.toJS);
+      }
       return c;
     }
     return null;
@@ -104,7 +109,20 @@ class Authenticator {
     }).toString();
     iframe.style.display = 'none';
     document.body!.append(iframe);
-    var event = await window.onMessage.first.timeout(timeout).whenComplete(() {
+    // Any window can send messages to this one, so only accept the response
+    // from our own iframe.
+    bool isResponse(MessageEvent event) {
+      if (event.origin != window.location.origin) return false;
+      if (event.source != iframe.contentWindow) return false;
+      var data = event.data?.dartify();
+      return data is Map && data['state'] == flow.state;
+    }
+
+    var event = await window.onMessage
+        .where(isResponse)
+        .first
+        .timeout(timeout)
+        .whenComplete(() {
       iframe.remove();
     });
 
@@ -117,11 +135,12 @@ class Authenticator {
           expiresAt: data['expires_at'] == null
               ? null
               : DateTime.fromMillisecondsSinceEpoch(
-                  int.parse(data['expires_at'].toString()) * 1000),
+                  num.parse(data['expires_at'].toString()).round() * 1000),
           refreshToken: data['refresh_token'],
           expiresIn: data['expires_in'] == null
               ? null
-              : Duration(seconds: int.parse(data['expires_in'].toString())),
+              : Duration(
+                  seconds: num.parse(data['expires_in'].toString()).round()),
           tokenType: data['token_type'],
           idToken: data['id_token'],
         );
