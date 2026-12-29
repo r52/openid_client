@@ -408,4 +408,78 @@ void main() {
     expect(messages.single, contains('POST https://issuer.example/token: 200'));
     expect(messages.single, isNot(contains('new-')));
   });
+
+  group('Client.forIdToken', () {
+    final key = JsonWebKey.generate('RS256');
+
+    String createToken(String issuer) => (JsonWebSignatureBuilder()
+          ..jsonContent = {
+            'iss': issuer,
+            'sub': 'user',
+            'aud': 'client-id',
+            'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600,
+          }
+          ..addRecipient(key, algorithm: 'RS256'))
+        .build()
+        .toCompactSerialization();
+
+    // Every host is an issuer that uses the same key. The issuers are
+    // cached, so each test should use its own hosts.
+    _CountingClient createHttpClient() =>
+        _CountingClient((request) async => _jsonResponse(request, 200, {
+              'issuer': request.url.origin,
+              'jwks_uri': Uri.dataFromString(json.encode({
+                'keys': [
+                  {'kty': 'RSA', 'n': key['n'], 'e': key['e'], 'alg': 'RS256'}
+                ]
+              })).toString(),
+            }));
+
+    test('accepts a token from a trusted issuer', () async {
+      final httpClient = createHttpClient();
+      final client = await Client.forIdToken(
+          createToken('https://trusted1.example'),
+          httpClient: httpClient,
+          trustedIssuers: [
+            Uri.parse('https://other1.example'),
+            Uri.parse('https://trusted1.example'),
+          ]);
+
+      expect(
+          client.issuer.metadata.issuer, Uri.parse('https://trusted1.example'));
+      expect(client.clientId, 'client-id');
+      expect(httpClient.sendCount, 1);
+    });
+
+    test('refuses other issuers without any request', () async {
+      final httpClient = createHttpClient();
+      for (var issuer in [
+        'https://untrusted.example',
+        'http://trusted2.example',
+        'https://trusted2.example/',
+        'https://trusted2.example/path',
+        'https://trusted2.example:8443',
+        'https://trusted2.example@untrusted.example',
+        'https://trusted2.example.untrusted.example',
+      ]) {
+        await expectLater(
+            Client.forIdToken(createToken(issuer),
+                httpClient: httpClient,
+                trustedIssuers: [Uri.parse('https://trusted2.example')]),
+            throwsArgumentError,
+            reason: issuer);
+      }
+      await expectLater(
+          Client.forIdToken(createToken('https://trusted2.example'),
+              httpClient: httpClient, trustedIssuers: []),
+          throwsArgumentError);
+      expect(httpClient.sendCount, 0);
+    });
+
+    test('accepts any issuer without trustedIssuers', () async {
+      final client = await Client.forIdToken(createToken('https://any.example'),
+          httpClient: createHttpClient());
+      expect(client.issuer.metadata.issuer, Uri.parse('https://any.example'));
+    });
+  });
 }

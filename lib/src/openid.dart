@@ -153,10 +153,34 @@ class Client {
 
   Client(this.issuer, this.clientId, {this.clientSecret, this.httpClient});
 
+  /// Creates a client for the issuer and the audience of the [idToken].
+  ///
+  /// The issuer is discovered from the token itself and the signature is
+  /// checked with the keys of that issuer.
+  ///
+  /// When [trustedIssuers] is given, a token from any other issuer is refused
+  /// with an [ArgumentError], before any network request is made. The issuer in
+  /// the token should be equal to one of the [trustedIssuers], including a
+  /// trailing slash if present.
+  ///
+  /// **Without [trustedIssuers], tokens from any issuer are accepted.** Anyone
+  /// can run an issuer and create a token for any subject and audience with it.
+  /// This also lets the creator of the token choose the url that is requested
+  /// for the discovery. So, always pass [trustedIssuers] for tokens that you
+  /// receive from others, e.g. in a request to a server.
+  ///
+  /// This method does not check if the token is expired or intended for your
+  /// application. Compare [clientId] of the result with your own client id and
+  /// call [Credential.validateToken] to check the other claims. When the issuer
+  /// and client id are known in advance, create the [Client] with those and use
+  /// [createCredential] and [Credential.validateToken] instead.
   static Future<Client> forIdToken(String idToken,
-      {http.Client? httpClient}) async {
+      {http.Client? httpClient, Iterable<Uri>? trustedIssuers}) async {
     var token = JsonWebToken.unverified(idToken);
     var claims = OpenIdClaims.fromJson(token.claims.toJson());
+    if (trustedIssuers != null && !trustedIssuers.contains(claims.issuer)) {
+      throw ArgumentError('Issuer `${claims.issuer}` is not trusted');
+    }
     var issuer = await Issuer.discover(claims.issuer, httpClient: httpClient);
     if (!await token.verify(issuer._keyStore)) {
       throw ArgumentError('Unable to verify token');

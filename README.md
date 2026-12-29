@@ -82,6 +82,39 @@ main() async {
 
 ```
     
+### Usage example for validating a received id token
+
+When you receive an id token from someone else, e.g. in a request to your server,
+only accept it from an issuer that you trust and for your own client id:
+
+```dart
+import 'package:openid_client/openid_client.dart';
+
+Future<IdToken> validate(String idToken) async {
+  var issuer = await Issuer.discover(Issuer.google);
+  var client = Client(issuer, 'client_id');
+
+  var credential = client.createCredential(idToken: idToken);
+  var violations = await credential.validateToken().toList();
+  if (violations.isNotEmpty) throw violations.first;
+
+  return credential.idToken;
+}
+```
+
+When you accept tokens from multiple issuers, `Client.forIdToken` can select the 
+issuer of the token. Always pass `trustedIssuers` in that case. Without it, tokens 
+from any issuer are accepted, including one that is run by an attacker.
+
+```dart
+  var client = await Client.forIdToken(idToken,
+      trustedIssuers: [Issuer.google, Uri.parse('https://some.issuer.com')]);
+  if (client.clientId != 'client_id') throw Exception('Invalid client id');
+
+  var credential = client.createCredential(idToken: idToken);
+  var violations = await credential.validateToken().toList();
+```
+
 ### Usage example on flutter
 
 ```dart
